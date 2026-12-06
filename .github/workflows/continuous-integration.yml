@@ -84,9 +84,7 @@ jobs:
           tools: "${{ env.TOOLS }}"
 
       - name: "Lint PHP"
-        uses: "overtrue/phplint@9.8.1"
-        with:
-          options: "--no-cache"
+        uses: "overtrue/phplint@9.7"
 
   install:
     name: "Install dependencies"
