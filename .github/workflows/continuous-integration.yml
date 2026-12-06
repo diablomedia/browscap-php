@@ -84,7 +84,9 @@ jobs:
           tools: "${{ env.TOOLS }}"
 
       - name: "Lint PHP"
-        run: "git ls-files -z -- '*.php' | xargs -0 -r -n 1 php -l"
+        uses: "overtrue/phplint@9.8.1"
+        with:
+          options: "--no-cache"
 
   install:
     name: "Install dependencies"
