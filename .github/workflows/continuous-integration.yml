@@ -12,6 +12,46 @@ env:
   TOOLS: "composer:v2"
 
 jobs:
+  compact-parity:
+    name: "Compact versus legacy parser parity"
+
+    runs-on: "ubuntu-latest"
+
+    steps:
+      - name: "Checkout parser"
+        uses: "actions/checkout@v7"
+
+      - name: "Checkout builder"
+        uses: "actions/checkout@v7"
+        with:
+          repository: "diablomedia/browscap"
+          ref: "6.1.x"
+          path: "builder"
+
+      - name: "Install PHP"
+        uses: "shivammathur/setup-php@2.40.0"
+        with:
+          php-version: "8.3"
+          extensions: "json, zip, curl, opcache, mbstring, intl"
+          ini-values: "${{ env.PHP_INI_VALUES }}"
+          coverage: "none"
+          tools: "${{ env.TOOLS }}"
+
+      - name: "Install builder dependencies"
+        working-directory: "builder"
+        run: "composer install --no-interaction --prefer-dist --no-progress"
+
+      - name: "Build both formats"
+        working-directory: "builder"
+        run: |
+          mkdir -p "$RUNNER_TEMP/browscap-compact-parity"
+          php -d memory_limit=2G bin/browscap build 9001 --no-zip --output="$RUNNER_TEMP/browscap-compact-parity"
+
+      - name: "Check compact parity on fixtures and historical agents"
+        working-directory: "builder"
+        run: |
+          php -d memory_limit=2G bin/compact-parity "$RUNNER_TEMP/browscap-compact-parity" "$GITHUB_WORKSPACE" tests/corpus/top-1000-*.txt --baseline=tests/compact-parity-baseline.json
+
   validate:
     name: "Validate composer"
 

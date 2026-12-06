@@ -149,6 +149,10 @@ cache; the default of `0` disables it. To compare pattern matching with the
 original scan, pass `false` as the fourth argument. The local cache and pattern
 filter do not change regular PHP INI cache parsing.
 
+CI checks the current parser against the builder's `6.1.x` branch on the full
+fixtures and historical user-agent lists. The builder's compact parity baseline
+records known differences; the check fails on new or changed differences.
+
 ## Setting up a proxy configuration
 
 If you are behind a proxy or need a spcific configuration, you have to set up a client instance. 
