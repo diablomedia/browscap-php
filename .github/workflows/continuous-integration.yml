@@ -84,7 +84,7 @@ jobs:
           tools: "${{ env.TOOLS }}"
 
       - name: "Lint PHP"
-        uses: "overtrue/phplint@9.8.1"
+        uses: "overtrue/phplint@9.7"
 
   install:
     name: "Install dependencies"
@@ -462,4 +462,4 @@ jobs:
           composer-options: "${{ env.COMPOSER_OPTIONS }} --prefer-stable"
 
       - name: "Check for BC breaks"
-        run: "vendor/bin/roave-backward-compatibility-check --format=markdown"
+        run: "vendor/bin/roave-backward-compatibility-check --from=origin/7.8.x --format=markdown"
