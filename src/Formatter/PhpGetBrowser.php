@@ -89,6 +89,7 @@ final class PhpGetBrowser implements FormatterInterface
      */
     public function setData(array $settings): void
     {
+        $this->data = [];
         foreach ($settings as $key => $value) {
             $this->data[strtolower($key)] = $value;
         }

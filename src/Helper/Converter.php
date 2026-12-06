@@ -7,8 +7,11 @@ namespace BrowscapPHP\Helper;
 use BrowscapPHP\Cache\BrowscapCacheInterface;
 use BrowscapPHP\Exception\ErrorReadingFileException;
 use BrowscapPHP\Exception\FileNotFoundException;
+use BrowscapPHP\IniParser\CompactDeviceRules;
+use BrowscapPHP\IniParser\CompactIniCacheBuilder;
+use BrowscapPHP\IniParser\CompactIniPatternReducer;
+use BrowscapPHP\IniParser\CompactSharedParsingRules;
 use BrowscapPHP\IniParser\IniParser;
-use JsonException;
 use OutOfRangeException;
 use Psr\Log\LoggerInterface;
 use Psr\SimpleCache\InvalidArgumentException;
@@ -27,6 +30,7 @@ final class Converter implements ConverterInterface
     /**
      * The key to search for in the INI file to find the browscap settings
      */
+    // phpcs:ignore SlevomatCodingStandard.TypeHints.ClassConstantTypeHint.MissingNativeTypeHint
     private const BROWSCAP_VERSION_KEY = 'GJK_Browscap_Version';
 
     private LoggerInterface $logger;
@@ -69,6 +73,8 @@ final class Converter implements ConverterInterface
      *
      * @throws FileNotFoundException
      * @throws ErrorReadingFileException
+     * @throws UnexpectedValueException
+     * @throws OutOfRangeException
      */
     public function convertFile(string $iniFile): void
     {
@@ -92,63 +98,83 @@ final class Converter implements ConverterInterface
     /**
      * converts the string content
      *
-     * @throws void
+     * @throws UnexpectedValueException
+     * @throws OutOfRangeException
      */
     public function convertString(string $iniString): void
     {
+        $compact            = (bool) preg_match('/^CompactFormat=1\s*$/m', $iniString);
+        $deviceRules        = [];
+        $sharedParsingRules = [];
+        if ($compact) {
+            [$iniString, $deviceRules]        = (new CompactDeviceRules())->extract($iniString);
+            [$iniString, $sharedParsingRules] = (new CompactSharedParsingRules())->extract($iniString);
+        }
+
+        if ($compact) {
+            $this->writeCacheItem('browscap.device-rules', $deviceRules);
+            $this->writeCacheItem('browscap.shared-parsing-rules', $sharedParsingRules);
+        }
+
+        $patterns  = $compact ? (new CompactIniPatternReducer())->reduce($iniString) : $iniString;
         $iniParser = new IniParser();
 
         $this->logger->info('start creating patterns from the ini data');
 
-        foreach ($iniParser->createPatterns($iniString) as $subkey => $content) {
+        foreach ($iniParser->createPatterns($patterns) as $subkey => $content) {
             if ($subkey === '') {
                 continue;
             }
 
-            try {
-                if (! $this->cache->setItem('browscap.patterns.' . $subkey, $content, true)) {
-                    $this->logger->error('could not write pattern data "' . $subkey . '" to the cache');
-                }
-            } catch (InvalidArgumentException $e) {
-                $this->logger->error(new \InvalidArgumentException('an error occurred while writing pattern data into the cache', 0, $e));
-            }
+            $this->writeCacheItem('browscap.patterns.' . $subkey, $content);
         }
 
         $this->logger->info('finished creating patterns from the ini data');
 
+        unset($patterns);
+
+        $templateIndex = [];
+        $dataSource    = $iniString;
+        if ($compact) {
+            [$dataSource, $templateIndex] = (new CompactIniCacheBuilder())->prepare($iniString);
+        }
+
         $this->logger->info('start creating data from the ini data');
 
-        try {
-            foreach ($iniParser->createIniParts($iniString) as $subkey => $content) {
-                if ($subkey === '') {
-                    continue;
-                }
-
-                try {
-                    if (! $this->cache->setItem('browscap.iniparts.' . $subkey, $content, true)) {
-                        $this->logger->error('could not write property data "' . $subkey . '" to the cache');
-                    }
-                } catch (InvalidArgumentException $e) {
-                    $this->logger->error(new \InvalidArgumentException('an error occurred while writing property data into the cache', 0, $e));
-                }
+        foreach ($iniParser->createIniParts($dataSource) as $subkey => $content) {
+            if ($subkey === '') {
+                continue;
             }
-        } catch (OutOfRangeException | UnexpectedValueException | JsonException | \InvalidArgumentException $e) {
-            $this->logger->error(new \InvalidArgumentException('an error occurred while writing property data into the cache', 0, $e));
+
+            $this->writeCacheItem('browscap.iniparts.' . $subkey, $content);
         }
 
-        try {
-            $this->cache->setItem('browscap.releaseDate', $this->getIniReleaseDate($iniString), false);
-        } catch (InvalidArgumentException $e) {
-            $this->logger->error(new \InvalidArgumentException('an error occurred while writing data release date into the cache', 0, $e));
+        foreach ($templateIndex as $subkey => $entries) {
+            $this->writeCacheItem('browscap.templates.' . $subkey, $entries);
         }
 
-        try {
-            $this->cache->setItem('browscap.type', $this->getIniType($iniString), false);
-        } catch (InvalidArgumentException $e) {
-            $this->logger->error(new \InvalidArgumentException('an error occurred while writing the data type into the cache', 0, $e));
+        if ($compact) {
+            $this->writeCacheItem('browscap.compact', true);
         }
+
+        $this->writeCacheItem('browscap.releaseDate', $this->getIniReleaseDate($iniString), false);
+        $this->writeCacheItem('browscap.type', $this->getIniType($iniString), false);
 
         $this->logger->info('finished creating data from the ini data');
+    }
+
+    /** @throws UnexpectedValueException */
+    private function writeCacheItem(string $key, mixed $value, bool $withVersion = true): void
+    {
+        try {
+            if ($this->cache->setItem($key, $value, $withVersion)) {
+                return;
+            }
+        } catch (InvalidArgumentException $e) {
+            throw new UnexpectedValueException('Could not write ' . $key . ' to the browscap cache', 0, $e);
+        }
+
+        throw new UnexpectedValueException('Could not write ' . $key . ' to the browscap cache');
     }
 
     /**

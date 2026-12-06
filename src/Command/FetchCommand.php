@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace BrowscapPHP\Command;
 
 use BrowscapPHP\BrowscapUpdater;
-use BrowscapPHP\Exception\ErrorCachedVersionException;
 use BrowscapPHP\Exception\FetcherException;
 use BrowscapPHP\Helper\IniLoaderInterface;
 use BrowscapPHP\Helper\LoggerHelper;
@@ -117,10 +116,6 @@ class FetchCommand extends Command
 
         try {
             $browscap->fetch($file, $remoteFileOption);
-        } catch (ErrorCachedVersionException $e) {
-            $logger->debug($e);
-
-            return CheckUpdateCommand::ERROR_READING_CACHE;
         } catch (FetcherException $e) {
             $logger->debug($e);
 

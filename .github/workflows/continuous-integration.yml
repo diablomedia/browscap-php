@@ -417,7 +417,7 @@ jobs:
           dependency-versions: "${{ matrix.dependencies }}"
           composer-options: "${{ env.COMPOSER_OPTIONS }} --prefer-stable"
 
-      - name: "Download browscap.ini"
+      - name: "Download legacy full INI for native PHP comparison"
         run: |
           wget -q http://browscap.org/stream?q=Full_PHP_BrowsCapINI -O /tmp/browscap.ini
           mkdir -p resources

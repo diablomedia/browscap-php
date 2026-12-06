@@ -6,7 +6,6 @@ namespace BrowscapPHP;
 
 use BrowscapPHP\Cache\BrowscapCache;
 use BrowscapPHP\Cache\BrowscapCacheInterface;
-use BrowscapPHP\Exception\ErrorCachedVersionException;
 use BrowscapPHP\Exception\ErrorReadingFileException;
 use BrowscapPHP\Exception\FetcherException;
 use BrowscapPHP\Exception\FileNameMissingException;
@@ -25,25 +24,31 @@ use GuzzleHttp\Exception\GuzzleException;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Log\LoggerInterface;
 use Psr\SimpleCache\CacheInterface;
-use Psr\SimpleCache\InvalidArgumentException;
+use Random\RandomException;
+use RuntimeException;
 use Symfony\Component\Filesystem\Exception\IOException;
 use Throwable;
 
 use function assert;
+use function bin2hex;
+use function ctype_digit;
 use function error_get_last;
 use function file_get_contents;
+use function hash;
 use function is_array;
-use function is_int;
 use function is_readable;
 use function preg_replace;
+use function random_bytes;
 use function sprintf;
 use function str_replace;
+use function trim;
 
 /**
  * Browscap.ini parsing class with caching and update capabilities
  */
 final class BrowscapUpdater implements BrowscapUpdaterInterface
 {
+    // phpcs:ignore SlevomatCodingStandard.TypeHints.ClassConstantTypeHint.MissingNativeTypeHint
     public const DEFAULT_TIMEOUT = 5;
 
     /**
@@ -84,6 +89,8 @@ final class BrowscapUpdater implements BrowscapUpdaterInterface
      * @throws FileNameMissingException
      * @throws FileNotFoundException
      * @throws ErrorReadingFileException
+     * @throws RandomException
+     * @throws RuntimeException
      */
     public function convertFile(string $iniFile): void
     {
@@ -109,19 +116,12 @@ final class BrowscapUpdater implements BrowscapUpdaterInterface
     /**
      * reads and parses an ini string and writes the results into the cache
      *
-     * @throws void
+     * @throws RandomException
+     * @throws RuntimeException
      */
     public function convertString(string $iniString): void
     {
-        try {
-            $cachedVersion = $this->cache->getItem('browscap.version', false, $success);
-        } catch (InvalidArgumentException $e) {
-            $this->logger->error(new \InvalidArgumentException('an error occurred while reading the data version from the cache', 0, $e));
-
-            return;
-        }
-
-        assert($cachedVersion === null || is_int($cachedVersion));
+        $cachedVersion = $this->cache->getVersion();
 
         $converter = new Converter($this->logger, $this->cache);
 
@@ -136,7 +136,6 @@ final class BrowscapUpdater implements BrowscapUpdaterInterface
      *
      * @throws FetcherException
      * @throws Exception
-     * @throws ErrorCachedVersionException
      */
     public function fetch(string $file, string $remoteFile = IniLoaderInterface::PHP_INI): void
     {
@@ -206,7 +205,7 @@ final class BrowscapUpdater implements BrowscapUpdaterInterface
         $converter  = new Converter($this->logger, $this->cache);
         $iniVersion = $converter->getIniVersion($content);
 
-        if ($iniVersion > $cachedVersion) {
+        if ($iniVersion > $cachedVersion || ($iniVersion === $cachedVersion && ! $this->cache->hasCurrentSchema())) {
             $fs = new Filesystem();
 
             try {
@@ -228,7 +227,8 @@ final class BrowscapUpdater implements BrowscapUpdaterInterface
      *
      * @throws FetcherException
      * @throws Exception
-     * @throws ErrorCachedVersionException
+     * @throws RandomException
+     * @throws RuntimeException
      */
     public function update(string $remoteFile = IniLoaderInterface::PHP_INI): void
     {
@@ -299,20 +299,11 @@ final class BrowscapUpdater implements BrowscapUpdaterInterface
      *
      * @throws FetcherException
      * @throws NoCachedVersionException
-     * @throws ErrorCachedVersionException
      * @throws NoNewVersionException
      */
     public function checkUpdate(): ?int
     {
-        $success = null;
-
-        try {
-            $cachedVersion = $this->cache->getItem('browscap.version', false, $success);
-        } catch (InvalidArgumentException $e) {
-            throw new ErrorCachedVersionException('an error occurred while reading the data version from the cache', 0, $e);
-        }
-
-        assert($cachedVersion === null || is_int($cachedVersion));
+        $cachedVersion = $this->cache->getVersion();
 
         if (! $cachedVersion) {
             // could not load version from cache
@@ -359,14 +350,16 @@ final class BrowscapUpdater implements BrowscapUpdaterInterface
             );
         }
 
-        if (! $remoteVersion) {
+        $remoteVersion = trim($remoteVersion);
+        if (! ctype_digit($remoteVersion)) {
             // could not load remote version
             throw new FetcherException(
                 'could not load version from remote location',
             );
         }
 
-        if ($remoteVersion <= $cachedVersion) {
+        $remoteVersionNumber = (int) $remoteVersion;
+        if ($remoteVersionNumber < $cachedVersion || ($remoteVersionNumber === $cachedVersion && $this->cache->hasCurrentSchema())) {
             throw new NoNewVersionException('there is no newer version available');
         }
 
@@ -394,18 +387,31 @@ final class BrowscapUpdater implements BrowscapUpdaterInterface
     /**
      * reads and parses an ini string and writes the results into the cache
      *
-     * @throws void
+     * @throws RandomException
+     * @throws RuntimeException
      */
     private function storeContent(ConverterInterface $converter, string $content, ?int $cachedVersion): void
     {
         $iniString  = $this->sanitizeContent($content);
         $iniVersion = $converter->getIniVersion($iniString);
+        $sourceHash = hash('sha256', $iniString);
 
-        if ($cachedVersion && $iniVersion <= $cachedVersion) {
+        if ($cachedVersion !== null && $iniVersion < $cachedVersion) {
             return;
         }
 
-        $converter->storeVersion();
-        $converter->convertString($iniString);
+        if ($this->cache->isCurrentSource($iniVersion, $sourceHash)) {
+            return;
+        }
+
+        $generation = 'v' . $iniVersion . '-s' . BrowscapCache::CACHE_SCHEMA . '-' . bin2hex(random_bytes(8));
+        $this->cache->beginGeneration($generation);
+        try {
+            $converter->convertString($iniString);
+        } finally {
+            $this->cache->endGeneration();
+        }
+
+        $this->cache->publishGeneration($iniVersion, $generation, $sourceHash);
     }
 }

@@ -40,9 +40,13 @@ final class Browscap implements BrowscapInterface
     private LoggerInterface $logger;
 
     /** @throws void */
-    public function __construct(CacheInterface $cache, LoggerInterface $logger)
-    {
-        $this->cache  = new BrowscapCache($cache, $logger);
+    public function __construct(
+        CacheInterface $cache,
+        LoggerInterface $logger,
+        int $localCacheLimitBytes = 0,
+        private bool $useAnchoredPatterns = true,
+    ) {
+        $this->cache  = new BrowscapCache($cache, $logger, $localCacheLimitBytes);
         $this->logger = $logger;
 
         $this->formatter = new Formatter\PhpGetBrowser();
@@ -76,10 +80,16 @@ final class Browscap implements BrowscapInterface
     public function getParser(): ParserInterface
     {
         if ($this->parser === null) {
-            $patternHelper = new Parser\Helper\GetPattern($this->cache, $this->logger);
+            $patternHelper = new Parser\Helper\GetPattern($this->cache, $this->logger, $this->useAnchoredPatterns);
             $dataHelper    = new Parser\Helper\GetData($this->cache, $this->logger, new Quoter());
 
-            $this->parser = new Parser\Ini($patternHelper, $dataHelper, $this->formatter);
+            $this->parser = new Parser\Ini(
+                $patternHelper,
+                $dataHelper,
+                $this->formatter,
+                new Parser\Helper\SharedDeviceMatcher($this->cache),
+                new Parser\Helper\SharedParsingMatcher($this->cache),
+            );
         }
 
         return $this->parser;
@@ -121,6 +131,7 @@ final class Browscap implements BrowscapInterface
         // case we return an empty formatter instance
         if ($formatter === null) {
             $formatter = $this->formatter;
+            $formatter->setData([]);
         }
 
         return $formatter->getData();

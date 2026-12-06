@@ -11,10 +11,13 @@ use Psr\SimpleCache\InvalidArgumentException;
 
 use function count;
 use function explode;
+use function implode;
 use function is_array;
 use function sprintf;
+use function str_contains;
 use function str_repeat;
 use function strlen;
+use function strtolower;
 use function trim;
 
 /**
@@ -32,8 +35,16 @@ class GetPattern implements GetPatternInterface
      */
     private LoggerInterface $logger;
 
+    /** @var array<string, array<string>> */
+    private array $buckets = [];
+
+    /** @var array<string, array<string, list<array{length: int, patterns: list<string>, anchors: list<string>}>>> */
+    private array $anchoredBuckets = [];
+
+    private ?bool $compactCache = null;
+
     /** @throws void */
-    public function __construct(BrowscapCacheInterface $cache, LoggerInterface $logger)
+    public function __construct(BrowscapCacheInterface $cache, LoggerInterface $logger, private bool $useAnchoredPatterns = true)
     {
         $this->cache  = $cache;
         $this->logger = $logger;
@@ -52,8 +63,11 @@ class GetPattern implements GetPatternInterface
      */
     public function getPatterns(string $userAgent): Generator
     {
-        $starts = Pattern::getHashForPattern($userAgent, true);
-        $length = strlen($userAgent);
+        $starts         = Pattern::getHashForPattern($userAgent, true);
+        $length         = strlen($userAgent);
+        $anchored       = $this->usesCompactCache();
+        $lowerUserAgent = $anchored ? strtolower($userAgent) : '';
+        $matchedAnchors = [];
 
         // add special key to fall back to the default browser
         $starts[] = str_repeat('z', 32);
@@ -61,74 +75,89 @@ class GetPattern implements GetPatternInterface
         // get patterns, first for the given browser and if that is not found,
         // for the default browser (with a special key)
         foreach ($starts as $tmpStart) {
+            $file      = [];
             $tmpSubkey = SubKey::getPatternCacheSubkey($tmpStart);
+            if (! $anchored || ! isset($this->anchoredBuckets[$tmpSubkey])) {
+                if (isset($this->buckets[$tmpSubkey])) {
+                    $file = $this->buckets[$tmpSubkey];
+                } else {
+                    $success = null;
 
-            try {
-                if (! $this->cache->hasItem('browscap.patterns.' . $tmpSubkey, true)) {
-                    $this->logger->debug(
-                        sprintf(
-                            'cache key "browscap.patterns.%s" for useragent "%s" not found',
-                            $tmpSubkey,
-                            $userAgent,
-                        ),
-                    );
+                    try {
+                        $file = $this->cache->getItem('browscap.patterns.' . $tmpSubkey, true, $success);
+                    } catch (InvalidArgumentException $e) {
+                        $this->logger->error(
+                            new \InvalidArgumentException(
+                                sprintf(
+                                    'an error occurred while reading pattern "browscap.patterns.%s" from the cache',
+                                    $tmpSubkey,
+                                ),
+                                0,
+                                $e,
+                            ),
+                        );
 
-                    continue;
+                        continue;
+                    }
+
+                    if (! $success) {
+                        $this->logger->debug(
+                            sprintf(
+                                'cache key "browscap.patterns.%s" for useragent "%s" not found',
+                                $tmpSubkey,
+                                $userAgent,
+                            ),
+                        );
+
+                        continue;
+                    }
+
+                    if (! is_array($file) || ! count($file)) {
+                        $this->logger->debug(
+                            sprintf(
+                                'cache key "browscap.patterns.%s" for useragent "%s" was empty',
+                                $tmpSubkey,
+                                $userAgent,
+                            ),
+                        );
+
+                        continue;
+                    }
+
+                    if (! $anchored) {
+                        $this->buckets[$tmpSubkey] = $file;
+                    }
                 }
-            } catch (InvalidArgumentException $e) {
-                $this->logger->error(
-                    new \InvalidArgumentException(
-                        sprintf(
-                            'an error occurred while checking pattern "browscap.patterns.%s" in the cache',
-                            $tmpSubkey,
-                        ),
-                        0,
-                        $e,
-                    ),
-                );
 
-                continue;
+                if ($anchored) {
+                    $this->anchoredBuckets[$tmpSubkey] = $this->indexAnchors($file);
+
+                    $file = [];
+                }
             }
 
-            $success = null;
+            if ($anchored) {
+                foreach ($this->anchoredBuckets[$tmpSubkey][$tmpStart] ?? [] as $group) {
+                    if ($group['length'] > $length) {
+                        continue;
+                    }
 
-            try {
-                $file = $this->cache->getItem('browscap.patterns.' . $tmpSubkey, true, $success);
-            } catch (InvalidArgumentException $e) {
-                $this->logger->error(
-                    new \InvalidArgumentException(
-                        sprintf(
-                            'an error occurred while reading pattern "browscap.patterns.%s" from the cache',
-                            $tmpSubkey,
-                        ),
-                        0,
-                        $e,
-                    ),
-                );
+                    $candidates = [];
+                    foreach ($group['patterns'] as $index => $pattern) {
+                        $anchor = $group['anchors'][$index];
+                        if ($anchor !== '' && ! ($matchedAnchors[$anchor] ??= str_contains($lowerUserAgent, $anchor))) {
+                            continue;
+                        }
 
-                continue;
-            }
+                        $candidates[] = $pattern;
+                    }
 
-            if (! $success) {
-                $this->logger->debug(
-                    sprintf(
-                        'cache key "browscap.patterns.%s" for useragent "%s" not found',
-                        $tmpSubkey,
-                        $userAgent,
-                    ),
-                );
+                    if ($candidates === []) {
+                        continue;
+                    }
 
-                continue;
-            }
-
-            if (! is_array($file) || ! count($file)) {
-                $this->logger->debug(
-                    sprintf(
-                        'cache key "browscap.patterns.%s" for useragent "%s" was empty',
-                        $tmpSubkey,
-                        $userAgent,
-                    ),
-                );
+                    yield implode("\t", $candidates);
+                }
 
                 continue;
             }
@@ -151,5 +180,66 @@ class GetPattern implements GetPatternInterface
         }
 
         yield '';
+    }
+
+    private function usesCompactCache(): bool
+    {
+        if (! $this->useAnchoredPatterns) {
+            return false;
+        }
+
+        if ($this->compactCache === null) {
+            try {
+                $this->compactCache = $this->cache->getItem('browscap.compact') === true;
+            } catch (InvalidArgumentException $e) {
+                $this->compactCache = false;
+            }
+        }
+
+        return $this->compactCache;
+    }
+
+    /**
+     * @param array<string> $file
+     *
+     * @return array<string, list<array{length: int, patterns: list<string>, anchors: list<string>}>>
+     */
+    private function indexAnchors(array $file): array
+    {
+        $frequency = [];
+        foreach ($file as $buffer) {
+            [, , $joined] = explode("\t", $buffer, 3);
+            foreach (explode("\t", trim($joined)) as $pattern) {
+                foreach (LiteralAnchor::fragments($pattern) as $fragment) {
+                    $frequency[$fragment] = ($frequency[$fragment] ?? 0) + 1;
+                }
+            }
+        }
+
+        $indexed = [];
+        foreach ($file as $buffer) {
+            [$hash, $length, $joined] = explode("\t", $buffer, 3);
+            $patterns                 = explode("\t", trim($joined));
+            $anchors                  = [];
+            foreach ($patterns as $pattern) {
+                $best = '';
+                foreach (LiteralAnchor::fragments($pattern) as $fragment) {
+                    if (
+                        $best !== '' && $frequency[$fragment] >= $frequency[$best]
+                        && ($frequency[$fragment] !== $frequency[$best] || strlen($fragment) <= strlen($best))
+                    ) {
+                        continue;
+                    }
+
+                    $best = $fragment;
+                }
+
+                $anchors[] = $best;
+            }
+
+            $indexed[$hash][] = ['length' => (int) $length, 'patterns' => $patterns, 'anchors' => $anchors];
+        }
+
+        return $indexed;
     }
 }

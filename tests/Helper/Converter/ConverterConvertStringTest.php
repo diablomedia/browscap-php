@@ -7,9 +7,11 @@ namespace BrowscapPHPTest\Helper\Converter;
 use BrowscapPHP\Cache\BrowscapCacheInterface;
 use BrowscapPHP\Helper\Converter;
 use BrowscapPHP\Helper\Filesystem;
+use OutOfRangeException;
 use PHPUnit\Framework\Exception;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\LoggerInterface;
+use UnexpectedValueException;
 
 /** @covers \BrowscapPHP\Helper\Converter */
 final class ConverterConvertStringTest extends TestCase
@@ -33,7 +35,7 @@ final class ConverterConvertStringTest extends TestCase
         $this->object = new Converter($logger, $cache);
     }
 
-    /** @throws Exception */
+    /** @throws Exception|UnexpectedValueException|OutOfRangeException */
     public function testConvertString(): void
     {
         $file = $this->getMockBuilder(Filesystem::class)
@@ -154,7 +156,7 @@ AolVersion=0
         $this->object->convertString($content);
     }
 
-    /** @throws Exception */
+    /** @throws Exception|UnexpectedValueException|OutOfRangeException */
     public function testConvertStringWithoutPatternFound(): void
     {
         $file = $this->getMockBuilder(Filesystem::class)

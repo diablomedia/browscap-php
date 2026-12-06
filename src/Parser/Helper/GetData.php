@@ -8,19 +8,25 @@ use BrowscapPHP\Cache\BrowscapCacheInterface;
 use BrowscapPHP\Data\PropertyFormatter;
 use BrowscapPHP\Data\PropertyHolder;
 use BrowscapPHP\Helper\QuoterInterface;
+use BrowscapPHP\IniParser\CompactVersionMatcher;
 use JsonException;
 use Psr\Log\LoggerInterface;
 use Psr\SimpleCache\InvalidArgumentException;
 use UnexpectedValueException;
 
+use function array_key_first;
 use function array_keys;
+use function array_values;
 use function assert;
 use function count;
 use function explode;
 use function is_array;
 use function is_string;
 use function json_decode;
+use function md5;
+use function preg_replace;
 use function sprintf;
+use function str_replace;
 use function strtolower;
 
 use const JSON_THROW_ON_ERROR;
@@ -42,21 +48,32 @@ final class GetData implements GetDataInterface
 
     private QuoterInterface $quoter;
 
+    private CompactVersionMatcher $matcher;
+
+    private ?bool $compactCache = null;
+
+    /** @var array<string, array<string, array<array{string, array<string, array<string>>, array<string, bool|string>}>>> */
+    private array $templateBuckets = [];
+
+    /** @var array<string, array<string, bool|string>> */
+    private array $resolvedParts = [];
+
     /** @throws void */
     public function __construct(BrowscapCacheInterface $cache, LoggerInterface $logger, QuoterInterface $quoter)
     {
-        $this->cache  = $cache;
-        $this->logger = $logger;
-        $this->quoter = $quoter;
+        $this->cache   = $cache;
+        $this->logger  = $logger;
+        $this->quoter  = $quoter;
+        $this->matcher = new CompactVersionMatcher();
     }
 
     /**
      * Gets the settings for a given pattern (method calls itself to
      * get the data from the parent patterns)
      *
-     * @param  string[] $settings
+     * @param  array<string, bool|string> $settings
      *
-     * @return string[]
+     * @return array<string, bool|string>
      *
      * @throws UnexpectedValueException
      */
@@ -106,42 +123,111 @@ final class GetData implements GetDataInterface
     /**
      * Gets the relevant part (array of settings) of the ini file for a given pattern.
      *
-     * @return string[]
+     * @return array<string, bool|string>
      *
      * @throws void
      */
     private function getIniPart(string $pattern): array
     {
-        $pattern     = strtolower($pattern);
-        $patternhash = Pattern::getHashForParts($pattern);
-        $subkey      = SubKey::getIniPartCacheSubKey($patternhash);
+        $key = strtolower($pattern);
+        if (isset($this->resolvedParts[$key])) {
+            return $this->resolvedParts[$key];
+        }
 
-        try {
-            if (! $this->cache->hasItem('browscap.iniparts.' . $subkey, true)) {
-                $this->logger->debug(
-                    sprintf(
-                        'cache key "browscap.iniparts.%s" for pattern "%s" not found',
-                        $subkey,
-                        $pattern,
-                    ),
-                );
+        $properties = [];
+        if ($this->usesCompactCache()) {
+            $properties = $this->getTemplateIniPart($pattern);
+        }
+
+        if ($properties === []) {
+            $properties = $this->getExactIniPart($pattern);
+        }
+
+        if ($properties !== [] && $this->compactCache === true) {
+            if (count($this->resolvedParts) >= 8192) {
+                unset($this->resolvedParts[array_key_first($this->resolvedParts)]);
+            }
+
+            $this->resolvedParts[$key] = $properties;
+        }
+
+        return $properties;
+    }
+
+    /**
+     * @return array<string, bool|string>
+     *
+     * @throws void
+     */
+    private function getTemplateIniPart(string $pattern): array
+    {
+        $hash   = md5((string) preg_replace('/[0-9]+/', '', strtolower($pattern)));
+        $subkey = SubKey::getPatternCacheSubkey($hash);
+
+        if (! isset($this->templateBuckets[$subkey])) {
+            try {
+                $entries = $this->cache->getItem('browscap.templates.' . $subkey);
+            } catch (InvalidArgumentException $e) {
+                $this->logger->error(new \InvalidArgumentException('an error occurred while reading compact templates', 0, $e));
 
                 return [];
             }
-        } catch (InvalidArgumentException $e) {
-            $this->logger->error(
-                new \InvalidArgumentException(
-                    sprintf(
-                        'an error occurred while checking inipart "browscap.iniparts.%s" in the cache',
-                        $subkey,
-                    ),
-                    0,
-                    $e,
-                ),
-            );
 
-            return [];
+            /** @var array<string, array<array{string, array<string, array<string>>, array<string, bool|string>}>> $templateEntries */
+            $templateEntries                = is_array($entries) ? $entries : [];
+            $this->templateBuckets[$subkey] = $templateEntries;
+            if (count($this->templateBuckets) > 16) {
+                unset($this->templateBuckets[array_key_first($this->templateBuckets)]);
+            }
         }
+
+        $entries = $this->templateBuckets[$subkey][$hash] ?? [];
+
+        foreach ($entries as [$template, $versions, $properties]) {
+            $replacements = $this->matcher->match($template, $versions, strtolower($pattern));
+            if ($replacements === null) {
+                continue;
+            }
+
+            foreach ($properties as $property => $value) {
+                if (! is_string($value)) {
+                    continue;
+                }
+
+                $properties[$property] = str_replace(array_keys($replacements), array_values($replacements), $value);
+            }
+
+            return $properties;
+        }
+
+        return [];
+    }
+
+    /** @throws void */
+    private function usesCompactCache(): bool
+    {
+        if ($this->compactCache === null) {
+            try {
+                $this->compactCache = $this->cache->getItem('browscap.compact') === true;
+            } catch (InvalidArgumentException $e) {
+                $this->logger->error(new \InvalidArgumentException('an error occurred while reading the compact cache format', 0, $e));
+                $this->compactCache = false;
+            }
+        }
+
+        return $this->compactCache;
+    }
+
+    /**
+     * @return array<string, bool|string>
+     *
+     * @throws void
+     */
+    private function getExactIniPart(string $pattern): array
+    {
+        $pattern     = strtolower($pattern);
+        $patternhash = Pattern::getHashForParts($pattern);
+        $subkey      = SubKey::getIniPartCacheSubKey($patternhash);
 
         $success = null;
 

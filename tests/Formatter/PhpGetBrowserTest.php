@@ -58,4 +58,14 @@ final class PhpGetBrowserTest extends TestCase
 
         self::assertFalse(property_exists($return, 'patternid'));
     }
+
+    public function testSetDataReplacesPreviousResult(): void
+    {
+        $this->object->setData(['Device_Name' => 'Iconia A1-810']);
+        $this->object->setData(['Browser' => 'Chrome']);
+
+        $result = $this->object->getData();
+        self::assertSame('unknown', $result->device_name);
+        self::assertSame('Chrome', $result->browser);
+    }
 }

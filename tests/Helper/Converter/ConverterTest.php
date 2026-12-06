@@ -10,18 +10,21 @@ use BrowscapPHP\Exception\FileNotFoundException;
 use BrowscapPHP\Helper\Converter;
 use BrowscapPHP\Helper\Filesystem;
 use org\bovigo\vfs\vfsStream;
+use OutOfRangeException;
 use PHPUnit\Framework\Exception;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\LoggerInterface;
 use ReflectionException;
 use ReflectionProperty;
 use SebastianBergmann\RecursionContext\InvalidArgumentException;
+use UnexpectedValueException;
 
 use const DIRECTORY_SEPARATOR;
 
 /** @covers \BrowscapPHP\Helper\Converter */
 final class ConverterTest extends TestCase
 {
+    // phpcs:ignore SlevomatCodingStandard.TypeHints.ClassConstantTypeHint.MissingNativeTypeHint
     private const STORAGE_DIR = 'storage';
 
     private Converter $object;
@@ -61,6 +64,8 @@ final class ConverterTest extends TestCase
      * @throws FileNotFoundException
      * @throws Exception
      * @throws ErrorReadingFileException
+     * @throws UnexpectedValueException
+     * @throws OutOfRangeException
      */
     public function testConvertMissingFile(): void
     {
@@ -80,6 +85,8 @@ final class ConverterTest extends TestCase
      * @throws FileNotFoundException
      * @throws Exception
      * @throws ErrorReadingFileException
+     * @throws UnexpectedValueException
+     * @throws OutOfRangeException
      */
     public function testConvertFile(): void
     {

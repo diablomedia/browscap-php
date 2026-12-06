@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace BrowscapPHP\Command;
 
 use BrowscapPHP\BrowscapUpdater;
-use BrowscapPHP\Exception\ErrorCachedVersionException;
 use BrowscapPHP\Exception\FetcherException;
 use BrowscapPHP\Exception\NoCachedVersionException;
 use BrowscapPHP\Exception\NoNewVersionException;
@@ -94,10 +93,6 @@ class CheckUpdateCommand extends Command
             $logger->info('there is no newer version available');
 
             return self::NO_NEWER_VERSION;
-        } catch (ErrorCachedVersionException $e) {
-            $logger->info($e);
-
-            return self::ERROR_READING_CACHE;
         } catch (FetcherException $e) {
             $logger->info($e);
 

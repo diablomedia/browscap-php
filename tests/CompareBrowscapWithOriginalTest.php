@@ -14,6 +14,8 @@ use MatthiasMullie\Scrapbook\Adapters\MemoryStore;
 use MatthiasMullie\Scrapbook\Psr16\SimpleCache;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
+use Random\RandomException;
+use RuntimeException;
 
 use function array_diff;
 use function array_keys;
@@ -102,6 +104,8 @@ final class CompareBrowscapWithOriginalTest extends TestCase
      * @throws FileNameMissingException
      * @throws FileNotFoundException
      * @throws ErrorReadingFileException
+     * @throws RandomException
+     * @throws RuntimeException
      */
     public static function setUpBeforeClass(): void
     {

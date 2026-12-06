@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace BrowscapPHP\Helper;
 
+use function rawurlencode;
 use function str_replace;
 
 /**
@@ -12,16 +13,16 @@ use function str_replace;
 final class IniLoader implements IniLoaderInterface
 {
     /**
-     * The location from which download the ini file. The placeholder for the file should be represented by a %s.
+     * The location from which to download the INI file, with %q representing the asset filename.
      */
-    private const REMOTE_INI_URI = 'http://browscap.org/stream?q=%q';
+    private const REMOTE_INI_URI = 'https://github.com/diablomedia/browscap/releases/latest/download/%q';
 
     /**
      * The location to use to check out if a new version of the browscap.ini file is available.
      */
-    private const REMOTE_TIME_URI = 'http://browscap.org/version';
+    private const REMOTE_TIME_URI = 'https://github.com/diablomedia/browscap/releases/latest/download/version';
 
-    private const REMOTE_VERSION_URI = 'http://browscap.org/version-number';
+    private const REMOTE_VERSION_URI = 'https://github.com/diablomedia/browscap/releases/latest/download/version-number';
 
     private string $remoteFilename = IniLoaderInterface::PHP_INI;
 
@@ -51,7 +52,14 @@ final class IniLoader implements IniLoaderInterface
      */
     public function getRemoteIniUrl(): string
     {
-        return str_replace('%q', $this->remoteFilename, self::REMOTE_INI_URI);
+        $filename = match ($this->remoteFilename) {
+            IniLoaderInterface::PHP_INI => 'compact_php_browscap.ini',
+            IniLoaderInterface::PHP_INI_FULL => 'compact_full_php_browscap.ini',
+            IniLoaderInterface::PHP_INI_LITE => 'compact_lite_php_browscap.ini',
+            default => $this->remoteFilename,
+        };
+
+        return str_replace('%q', rawurlencode($filename), self::REMOTE_INI_URI);
     }
 
     /**

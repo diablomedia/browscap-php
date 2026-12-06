@@ -7,6 +7,7 @@ namespace BrowscapPHPTest\Helper;
 use BrowscapPHP\Helper\Exception;
 use BrowscapPHP\Helper\IniLoader;
 use BrowscapPHP\Helper\IniLoaderInterface;
+use PHPUnit\Framework\ExpectationFailedException;
 use PHPUnit\Framework\TestCase;
 use SebastianBergmann\RecursionContext\InvalidArgumentException;
 
@@ -33,13 +34,41 @@ final class IniLoaderTest extends TestCase
     public function testGetRemoteIniUrl(): void
     {
         $this->object->setRemoteFilename(IniLoaderInterface::PHP_INI_LITE);
-        self::assertSame('http://browscap.org/stream?q=Lite_PHP_BrowscapINI', $this->object->getRemoteIniUrl());
+        self::assertSame('https://github.com/diablomedia/browscap/releases/latest/download/compact_lite_php_browscap.ini', $this->object->getRemoteIniUrl());
 
         $this->object->setRemoteFilename(IniLoaderInterface::PHP_INI);
-        self::assertSame('http://browscap.org/stream?q=PHP_BrowscapINI', $this->object->getRemoteIniUrl());
+        self::assertSame('https://github.com/diablomedia/browscap/releases/latest/download/compact_php_browscap.ini', $this->object->getRemoteIniUrl());
 
         $this->object->setRemoteFilename(IniLoaderInterface::PHP_INI_FULL);
-        self::assertSame('http://browscap.org/stream?q=Full_PHP_BrowscapINI', $this->object->getRemoteIniUrl());
+        self::assertSame('https://github.com/diablomedia/browscap/releases/latest/download/compact_full_php_browscap.ini', $this->object->getRemoteIniUrl());
+    }
+
+    /** @throws ExpectationFailedException */
+    public function testDefaultDownloadsCompactStandardFile(): void
+    {
+        self::assertSame(
+            'https://github.com/diablomedia/browscap/releases/latest/download/compact_php_browscap.ini',
+            $this->object->getRemoteIniUrl(),
+        );
+    }
+
+    /** @throws Exception */
+    public function testExplicitLegacyAssetIsAvailable(): void
+    {
+        $this->object->setRemoteFilename('php_browscap.ini');
+        self::assertSame(
+            'https://github.com/diablomedia/browscap/releases/latest/download/php_browscap.ini',
+            $this->object->getRemoteIniUrl(),
+        );
+    }
+
+    /** @throws ExpectationFailedException */
+    public function testRemoteVersionUrlUsesReleaseAsset(): void
+    {
+        self::assertSame(
+            'https://github.com/diablomedia/browscap/releases/latest/download/version-number',
+            $this->object->getRemoteVersionUrl(),
+        );
     }
 
     /**
@@ -48,6 +77,6 @@ final class IniLoaderTest extends TestCase
      */
     public function testGetRemoteVerUrl(): void
     {
-        self::assertSame('http://browscap.org/version', $this->object->getRemoteTimeUrl());
+        self::assertSame('https://github.com/diablomedia/browscap/releases/latest/download/version', $this->object->getRemoteTimeUrl());
     }
 }

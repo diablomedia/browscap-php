@@ -54,7 +54,7 @@ final class IniParser implements ParserInterface
      * @important The number of patterns that can be processed in one step
      *            is limited by the internal regular expression limits.
      */
-    private const COUNT_PATTERN = 50;
+    private const COUNT_PATTERN = 25;
 
     /**
      * Creates new ini part cache files

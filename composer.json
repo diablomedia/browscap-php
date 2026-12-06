@@ -1,6 +1,6 @@
 {
-    "name": "browscap/browscap-php",
-    "description": "Standalone replacement for php's native get_browser() function",
+    "name": "diablomedia/browscap-php",
+    "description": "Fork of browscap/browscap-php optimized for compact browscap INI files, with support for the original format",
     "license": "MIT",
     "type": "library",
     "keywords": [
@@ -23,10 +23,10 @@
             "email": "mimmi20@live.de"
         }
     ],
-    "homepage": "https://github.com/browscap/browscap-php",
+    "homepage": "https://github.com/diablomedia/browscap-php",
     "support": {
-        "issues": "https://github.com/browscap/browscap-php/issues",
-        "source": "https://github.com/browscap/browscap-php"
+        "issues": "https://github.com/diablomedia/browscap-php/issues",
+        "source": "https://github.com/diablomedia/browscap-php"
     },
     "require": {
         "php": "~8.1.0 || ~8.2.0 || ~8.3.0 || ~8.4.0 || ~8.5.0",
@@ -39,6 +39,9 @@
         "psr/simple-cache": "^2.0.0 || ^3.0.0",
         "symfony/console": "^6.4.0 || ^7.0.0 || ^8.0.0",
         "symfony/filesystem": "^6.4.0 || ^7.0.0 || ^8.0.0"
+    },
+    "replace": {
+        "browscap/browscap-php": "self.version"
     },
     "require-dev": {
         "doctrine/coding-standard": "^14.0.0",

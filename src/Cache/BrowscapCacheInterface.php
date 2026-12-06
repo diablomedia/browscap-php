@@ -5,12 +5,28 @@ declare(strict_types=1);
 namespace BrowscapPHP\Cache;
 
 use Psr\SimpleCache\InvalidArgumentException;
+use RuntimeException;
 
 /**
  * a cache proxy to be able to use the cache adapters provided by the WurflCache package
  */
 interface BrowscapCacheInterface
 {
+    /** @throws void */
+    public function isCurrentSource(int $version, string $sourceHash): bool;
+
+    /** @throws void */
+    public function hasCurrentSchema(): bool;
+
+    /** @throws void */
+    public function beginGeneration(string $generation): void;
+
+    /** @throws void */
+    public function endGeneration(): void;
+
+    /** @throws RuntimeException */
+    public function publishGeneration(int $version, string $generation, string $sourceHash): void;
+
     /**
      * Gets the version of the Browscap data
      *

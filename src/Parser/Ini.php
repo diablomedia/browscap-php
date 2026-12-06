@@ -32,15 +32,23 @@ final class Ini implements ParserInterface
      */
     private FormatterInterface $formatter;
 
+    private ?Helper\SharedDeviceMatcher $deviceMatcher;
+
+    private ?Helper\SharedParsingMatcher $sharedParsingMatcher;
+
     /** @throws void */
     public function __construct(
         GetPatternInterface $patternHelper,
         GetDataInterface $dataHelper,
-        FormatterInterface $formatter
+        FormatterInterface $formatter,
+        ?Helper\SharedDeviceMatcher $deviceMatcher = null,
+        ?Helper\SharedParsingMatcher $sharedParsingMatcher = null
     ) {
-        $this->patternHelper = $patternHelper;
-        $this->dataHelper    = $dataHelper;
-        $this->formatter     = $formatter;
+        $this->patternHelper        = $patternHelper;
+        $this->dataHelper           = $dataHelper;
+        $this->formatter            = $formatter;
+        $this->deviceMatcher        = $deviceMatcher;
+        $this->sharedParsingMatcher = $sharedParsingMatcher;
     }
 
     /**
@@ -85,6 +93,14 @@ final class Ini implements ParserInterface
                     $settings = $this->dataHelper->getSettings($pattern);
 
                     if (0 < count($settings)) {
+                        if ($this->sharedParsingMatcher !== null) {
+                            $settings = $this->sharedParsingMatcher->apply($userAgent, $settings);
+                        }
+
+                        if ($this->deviceMatcher !== null) {
+                            $settings = $this->deviceMatcher->apply($userAgent, $settings);
+                        }
+
                         $formatter = $this->formatter;
                         $formatter->setData($settings);
 
